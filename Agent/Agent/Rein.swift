@@ -8,7 +8,7 @@
 import SwiftUI
 
 private let harness = "https://3.129.88.202"
-private let api = "/llmchat"
+private let api = "/llmsearch"
 private let model = "gemma4:e4b"
 private let showThinking = true
 private let appID = Bundle.main.bundleIdentifier
