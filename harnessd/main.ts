@@ -137,7 +137,9 @@ hydrateRecall: rwdb.prepare(    // now also fetch turn's `embedding`
                  LIMIT ?`
             ),
         },
-    } try {
+    };
+   
+    try {
        	// keyword-index backfill: run synchronously, not spawned — else would race a live turn's FTS feed
         handlers.backfillFtsIndex(rwdb, sqlStatements.insertFtsPrompt)
     } catch (error) {

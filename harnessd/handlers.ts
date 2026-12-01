@@ -7,6 +7,7 @@ import { z as zod } from 'zod'
 import type { FastifyHttp2Instance, FastifyHttp2Reply, FastifyHttp2Request, Http2RouteHandler } from './main.js'
 import { Capture, CompletionLexer, LexTarget, structuredResponseFormat } from './structured.js'
 import { recallBlock, recallMessage, promptPlaintext, capRunes, MAX_RECALL_ITEM_CHARS, embedText, blobFromUnit } from './pensieve.js'
+import type BetterSqlite3 from 'better-sqlite3'
 
 const MAX_HISTORY_BYTES = 64_000    // replayed-window budget in JSON bytes (~16K tokens); recall rides on top
 const MAX_EMBED_ITEM_CHARS = 4000   // caps the completion fallback in end-of-stream outcome triage
@@ -216,7 +217,8 @@ export const llmsearch: Http2RouteHandler = async function (request, reply) {
     // the snapshot is captured pre-zod (raw request.body, not the parsed
     // openAIRequest)
     const snapshotJson = JSON.stringify((request.body as { messages: unknown }).messages)
-    const [prompt] = capRunes(promptPlaintext(snapshotJson), MAX_RECALL_ITEM_CHARS)
+    const fullPrompt = promptPlaintext(snapshotJson)
+    const prompt = capRunes(fullPrompt, MAX_RECALL_ITEM_CHARS)[0]
 
     // convet prompt to plaintext
 
@@ -287,7 +289,12 @@ export const llmsearch: Http2RouteHandler = async function (request, reply) {
     const summary = acc.summary.text.join('')
     const completed = acc.finishReason === 'stop' ? 1 : 0
     try {
-        this.sql.updateTurn.run(completion, summary, acc.reasoning, completed, turnID)
+        this.sql.rwdb.transaction(() => {
+            this.sql.updateTurn.run(completion, summary, acc.reasoning, completed, turnID)
+            if (completed === 1) {
+                feedFtsIndex(this.sql.insertFtsPrompt, turnID, fullPrompt, summary)
+            }
+        })()
 
         // end-of-stream summary embedding
 	if (completed === 1 && this.runners.embed) {
@@ -511,4 +518,49 @@ async function* yieldSse(
     if (upstreamReadFailure !== null) {
         yield `event: error\ndata: ${JSON.stringify(`upstream read failed: ${upstreamReadFailure}`)}\n\n`
     }
+}
+
+function feedFtsIndex(insertFtsPrompt: BetterSqlite3.Statement, turnID: number, prompt: string, summary: string): boolean {
+    // only turn with prompt may be recalled
+    if (!prompt) return false
+
+    insertFtsPrompt.run(turnID, prompt, summary)
+    return true
+}
+
+export function backfillFtsIndex(rwdb: BetterSqlite3.Database, insertFtsPrompt: BetterSqlite3.Statement) {
+    // set the high-water mark, the latest turn already added into the keyword index,
+    // which should be 0 if building the keyword index for the first time from old db content
+    let highWaterMark = (rwdb.prepare(
+        `SELECT COALESCE(MAX(rowid), 0) AS hi FROM turns_kw_idx`
+    ).get() as { hi: number }).hi
+
+    let fed = 0
+    // build the keyword index
+	const selectBatch = rwdb.prepare(
+        `SELECT turnID, prompt, summary FROM turns
+            WHERE completed = 1 AND turnID > ?
+            ORDER BY turnID LIMIT 256`
+    )
+        
+    for (;;) {
+        // better-sqlite3 refuses any write while an `iterate()` cursor is open, 
+        // `.all()` drains the statement and closes it
+        const rows = selectBatch.all(highWaterMark) as { turnID: number; prompt: Buffer; summary: string | null }[]
+        if (rows.length === 0) break
+        
+        try {
+            rwdb.transaction(() => {
+                for (const { turnID, prompt, summary } of rows) {
+                    if (feedFtsIndex(insertFtsPrompt, turnID, promptPlaintext(prompt), summary ?? '')) fed++
+                }
+            })()
+        } catch (err: any) {
+            console.error(`fts backfill page failed after turn ${highWaterMark}: ${err.message}`)
+            return
+        }
+        highWaterMark = rows[rows.length - 1]!.turnID
+    }
+
+    if (fed > 0) console.info(`turns_kw_idx backfilled ${fed} turns`)
 }

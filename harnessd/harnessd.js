@@ -83833,6 +83833,13 @@ var MAX_VECTOR_LEG_CANDIDATES = 48;
 var MAX_RECALL_ITEMS = 24;
 var MAX_RECALL_CHARS = 16e3;
 var MAX_RECALL_ITEM_CHARS = 4e3;
+var MAX_MATCH_TERMS = 32;
+var RRF_K = 60;
+var UNRANKED = Number.MAX_SAFE_INTEGER;
+var MAX_CONVICTION_RANK = 8;
+var MAX_CONVICTION_ITEMS = 24;
+var MAX_KEYWORD_LEG_CANDIDATES = 512;
+var MMR_LAMBDA = 0.5;
 function promptPlaintext(promptJson) {
   let parsed;
   try {
@@ -83937,35 +83944,114 @@ async function recallBlock(app, appID, prompt) {
   }
   return { recall, historyFloor: app.sql.recallGate.get(appID, MAX_FALLBACK_TURNS + 1, MAX_FALLBACK_TURNS).scanFloor };
 }
-async function recallTurns(app, appID, prompt, scanFloor) {
-  const embedding = app.runners.embed === null || app.sql.recall === null ? [] : await embedText(app, prompt).catch((err) => {
-    console.error(`vector scan unavailable (bounded fallback window will serve): ${err.message}`);
-    return [];
-  });
-  if (embedding.length === 0) return [];
-  const vecIDs = app.sql.recall.selectVectorLeg.all(blobFromUnit(embedding), appID, scanFloor, MAX_VECTOR_LEG_CANDIDATES).map((row) => row.rowid);
-  if (vecIDs.length === 0) return [];
-  const ids = vecIDs.slice(0, MAX_RECALL_ITEMS);
-  const rows = app.sql.hydrateRecall.all(JSON.stringify(ids));
-  const byID = new Map(rows.map((row) => [row.turnID, row]));
-  const recall = [];
-  let remaining = MAX_RECALL_CHARS;
-  for (const turnID of ids) {
-    const row = byID.get(turnID);
-    if (row === void 0) continue;
-    const [prompt2, cost] = capRunes(promptPlaintext(row.prompt), MAX_RECALL_ITEM_CHARS);
-    if (cost === 0 || cost > remaining) continue;
-    remaining -= cost;
-    recall.push({ turnID, prompt: prompt2 });
-  }
-  return recall;
-}
 function recallMessage(recall) {
   return {
     role: "system",
     content: "Semantic search results from earlier turns in this conversation matching current prompt:\n" + recall.map((item) => `- [turn ${item.turnID}] ${item.prompt}
 `).join("")
   };
+}
+function dotProduct(a, b) {
+  if (a === null || b === null) return 0;
+  let sum = 0;
+  for (let i = 0; i < Math.min(a.length, b.length); i++) sum += a[i] * b[i];
+  return sum;
+}
+async function recallTurns(app, appID, prompt, scanFloor) {
+  const embedding = app.runners.embed === null || app.sql.recall === null ? [] : await embedText(app, prompt).catch((err) => {
+    console.error(`vector leg failed: ${err.message} (keyword-only recall)`);
+    return [];
+  });
+  const matchQuery = buildMatchQuery(prompt);
+  let vecIDs = [];
+  let kwIDs = [];
+  const legFailures = [];
+  try {
+    if (embedding.length > 0 && app.sql.recall !== null) {
+      vecIDs = app.sql.recall.selectVectorLeg.all(blobFromUnit(embedding), appID, scanFloor, MAX_VECTOR_LEG_CANDIDATES).map((row) => row.rowid);
+    }
+  } catch (err) {
+    legFailures.push(`vector: ${err.message}`);
+  }
+  if (matchQuery) {
+    try {
+      kwIDs = app.sql.selectKeywordLeg.all(matchQuery, appID, scanFloor, MAX_KEYWORD_LEG_CANDIDATES).map((row) => row.rowid);
+    } catch (err) {
+      legFailures.push(`keyword: ${err.message}`);
+    }
+  }
+  if (legFailures.length === 2) throw new Error(legFailures.join("; "));
+  if (legFailures.length) console.error(legFailures.join("; "));
+  if (vecIDs.length === 0 && kwIDs.length === 0) return [];
+  const fusedList = rrfFuse(vecIDs, kwIDs).filter(({ ranks }) => ranks[0] < MAX_CONVICTION_RANK || ranks[1] < MAX_CONVICTION_RANK || ranks[0] !== UNRANKED && ranks[1] !== UNRANKED).slice(0, MAX_CONVICTION_ITEMS).map(({ turnID }) => turnID);
+  if (fusedList.length === 0) return [];
+  const rows = app.sql.hydrateRecall.all(JSON.stringify(fusedList));
+  const dim = app.runners.embed?.dim ?? 0;
+  const fusedTurns = new Map(rows.map((row) => [row.turnID, row]));
+  const candidates = [];
+  for (const turnID of fusedList) {
+    const row = fusedTurns.get(turnID);
+    if (row === void 0) continue;
+    const [prompt2, cost] = capRunes(promptPlaintext(row.prompt), MAX_RECALL_ITEM_CHARS);
+    if (cost === 0) continue;
+    const embedding2 = row.embedding;
+    const embeddingVec = embedding2 !== null && embedding2.length === dim * 4 ? Array.from({ length: dim }, (_, i) => embedding2.readFloatLE(i * 4)) : null;
+    candidates.push({ turnID, prompt: prompt2, cost, embedding: embeddingVec });
+  }
+  return mmrSelect(candidates, embedding.length > 0 ? embedding : null);
+}
+function buildMatchQuery(prompt) {
+  return prompt.split(/\s+/).filter(Boolean).slice(0, MAX_MATCH_TERMS).map((token) => '"' + token.replaceAll('"', '""') + '"').join(" OR ");
+}
+function rrfFuse(vecLeg, kwLeg) {
+  const fused = /* @__PURE__ */ new Map();
+  for (const [legIdx, leg] of [vecLeg, kwLeg].entries()) {
+    for (const [rank, turnID] of leg.entries()) {
+      const entry = fused.get(turnID) ?? { score: 0, ranks: [UNRANKED, UNRANKED] };
+      entry.score += 1 / (RRF_K + rank);
+      entry.ranks[legIdx] = Math.min(entry.ranks[legIdx] ?? UNRANKED, rank);
+      fused.set(turnID, entry);
+    }
+  }
+  return [...fused.entries()].sort((a, b) => b[1].score - a[1].score || a[0] - b[0]).map(([turnID, entry]) => ({ turnID, ranks: entry.ranks }));
+}
+function mmrSelect(candidates, prompt) {
+  const recall = [];
+  const selected = [];
+  let remaining = MAX_RECALL_CHARS;
+  const taken = new Array(candidates.length).fill(false);
+  const similarity = candidates.map((candidate) => ({ candidate, relevance: dotProduct(candidate.embedding, prompt) }));
+  const canSelect = prompt !== null && candidates.some((candidate) => candidate.embedding !== null);
+  for (; ; ) {
+    let nextBestTurn = null;
+    let nextBestIndex = -1;
+    let nextBestScore = -Infinity;
+    for (const [idx, { candidate, relevance }] of similarity.entries()) {
+      if (taken[idx]) continue;
+      if (candidate.cost > remaining) {
+        taken[idx] = true;
+        continue;
+      }
+      let diversity = 0;
+      for (const embedding of selected) {
+        diversity = Math.max(diversity, dotProduct(candidate.embedding, embedding));
+      }
+      const score = MMR_LAMBDA * relevance - (1 - MMR_LAMBDA) * diversity;
+      if (score > nextBestScore) {
+        nextBestTurn = candidate;
+        nextBestIndex = idx;
+        nextBestScore = score;
+      }
+    }
+    if (nextBestTurn === null) break;
+    if (canSelect && nextBestScore <= 0 && recall.length > 0) break;
+    taken[nextBestIndex] = true;
+    remaining -= nextBestTurn.cost;
+    recall.push({ turnID: nextBestTurn.turnID, prompt: nextBestTurn.prompt });
+    selected.push(nextBestTurn.embedding);
+    if (recall.length >= MAX_RECALL_ITEMS) break;
+  }
+  return recall;
 }
 
 // handlers.ts
@@ -84109,7 +84195,8 @@ var llmsearch = async function(request, reply) {
     return logErr(request, reply, import_http_status_codes2.default.INTERNAL_SERVER_ERROR, err.message);
   }
   const snapshotJson = JSON.stringify(request.body.messages);
-  const [prompt] = capRunes(promptPlaintext(snapshotJson), MAX_RECALL_ITEM_CHARS);
+  const fullPrompt = promptPlaintext(snapshotJson);
+  const prompt = capRunes(fullPrompt, MAX_RECALL_ITEM_CHARS)[0];
   const isStructured = openAIRequest.response_format == null;
   try {
     const { recall, historyFloor } = await recallBlock(this, openAIRequest.appID, prompt);
@@ -84158,7 +84245,12 @@ var llmsearch = async function(request, reply) {
   const summary = acc.summary.text.join("");
   const completed = acc.finishReason === "stop" ? 1 : 0;
   try {
-    this.sql.updateTurn.run(completion, summary, acc.reasoning, completed, turnID);
+    this.sql.rwdb.transaction(() => {
+      this.sql.updateTurn.run(completion, summary, acc.reasoning, completed, turnID);
+      if (completed === 1) {
+        feedFtsIndex(this.sql.insertFtsPrompt, turnID, fullPrompt, summary);
+      }
+    })();
     if (completed === 1 && this.runners.embed) {
       const trimmed = summary.trim();
       if (!trimmed) {
@@ -84318,6 +84410,38 @@ data: ${JSON.stringify(`upstream read failed: ${upstreamReadFailure}`)}
 
 `;
   }
+}
+function feedFtsIndex(insertFtsPrompt, turnID, prompt, summary) {
+  if (!prompt) return false;
+  insertFtsPrompt.run(turnID, prompt, summary);
+  return true;
+}
+function backfillFtsIndex(rwdb, insertFtsPrompt) {
+  let highWaterMark = rwdb.prepare(
+    `SELECT COALESCE(MAX(rowid), 0) AS hi FROM turns_kw_idx`
+  ).get().hi;
+  let fed = 0;
+  const selectBatch = rwdb.prepare(
+    `SELECT turnID, prompt, summary FROM turns
+            WHERE completed = 1 AND turnID > ?
+            ORDER BY turnID LIMIT 256`
+  );
+  for (; ; ) {
+    const rows = selectBatch.all(highWaterMark);
+    if (rows.length === 0) break;
+    try {
+      rwdb.transaction(() => {
+        for (const { turnID, prompt, summary } of rows) {
+          if (feedFtsIndex(insertFtsPrompt, turnID, promptPlaintext(prompt), summary ?? "")) fed++;
+        }
+      })();
+    } catch (err) {
+      console.error(`fts backfill page failed after turn ${highWaterMark}: ${err.message}`);
+      return;
+    }
+    highWaterMark = rows[rows.length - 1].turnID;
+  }
+  if (fed > 0) console.info(`turns_kw_idx backfilled ${fed} turns`);
 }
 
 // runners.ts
@@ -85170,12 +85294,25 @@ function initDB(vectorDim) {
              )
              SELECT COUNT(*) AS count, COALESCE(MIN(CASE WHEN rn <= ? THEN turnID END), 0) AS scanFloor FROM last`
     ),
-    hydrateRecall: rwdb.prepare(
-      `SELECT turnID, prompt FROM turns WHERE turnID IN (SELECT value FROM json_each(?))`
-    ),
     updateEmbedding: rwdb.prepare(
       `UPDATE turns SET embedding= ? WHERE turnID = ?`
     ),
+    insertFtsPrompt: rwdb.prepare(
+      `INSERT INTO turns_kw_idx(rowid, prompt_text, summary_text) VALUES (?, ?, ?)`
+    ),
+    selectKeywordLeg: rwdb.prepare(
+      `SELECT rowid FROM turns_kw_idx
+     WHERE turns_kw_idx MATCH ? AND rowid IN (
+         SELECT turnID FROM turns WHERE appID = ? AND turnID < ?
+         ORDER BY turnID DESC LIMIT ?)
+     ORDER BY rank`
+    ),
+    hydrateRecall: rwdb.prepare(
+      // now also fetch turn's `embedding`
+      `SELECT turnID, prompt, embedding FROM turns WHERE turnID IN (SELECT value FROM json_each(?))`
+    ),
+    rwdb,
+    // make `rwdb` available to handler functions, to initiate SQL transaction
     // selectVectorLeg is prepared only when vector_init succeeded
     recall: vectorOptions === null ? null : {
       selectVectorLeg: rwdb.prepare(
@@ -85188,6 +85325,11 @@ function initDB(vectorDim) {
       )
     }
   };
+  try {
+    backfillFtsIndex(rwdb, sqlStatements.insertFtsPrompt);
+  } catch (error61) {
+    console.error("turns_kw_idx backfill failed:", error61);
+  }
   return { rwdb, sqlStatements };
 }
 function waloop(db, vectorEnabled, snapshotDirty) {
