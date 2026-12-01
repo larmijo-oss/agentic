@@ -108,12 +108,24 @@ function initDB(vectorDim: number) {
              )
              SELECT COUNT(*) AS count, COALESCE(MIN(CASE WHEN rn <= ? THEN turnID END), 0) AS scanFloor FROM last`
         ),
-        hydrateRecall: rwdb.prepare(
-            `SELECT turnID, prompt FROM turns WHERE turnID IN (SELECT value FROM json_each(?))`
-        ),
         updateEmbedding: rwdb.prepare(
             `UPDATE turns SET embedding= ? WHERE turnID = ?`
         ),
+	insertFtsPrompt: rwdb.prepare(
+    `INSERT INTO turns_kw_idx(rowid, prompt_text, summary_text) VALUES (?, ?, ?)`
+),
+
+selectKeywordLeg: rwdb.prepare(
+    `SELECT rowid FROM turns_kw_idx
+     WHERE turns_kw_idx MATCH ? AND rowid IN (
+         SELECT turnID FROM turns WHERE appID = ? AND turnID < ?
+         ORDER BY turnID DESC LIMIT ?)
+     ORDER BY rank`
+),
+hydrateRecall: rwdb.prepare(    // now also fetch turn's `embedding`
+            `SELECT turnID, prompt, embedding FROM turns WHERE turnID IN (SELECT value FROM json_each(?))`
+        ),
+        rwdb,   // make `rwdb` available to handler functions, to initiate SQL transaction
         // selectVectorLeg is prepared only when vector_init succeeded
         recall: vectorOptions === null ? null : {
             selectVectorLeg: rwdb.prepare(
@@ -125,6 +137,11 @@ function initDB(vectorDim: number) {
                  LIMIT ?`
             ),
         },
+    } try {
+       	// keyword-index backfill: run synchronously, not spawned — else would race a live turn's FTS feed
+        handlers.backfillFtsIndex(rwdb, sqlStatements.insertFtsPrompt)
+    } catch (error) {
+        console.error("turns_kw_idx backfill failed:", error)
     }
 
     return { rwdb, sqlStatements }
