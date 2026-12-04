@@ -83827,8 +83827,8 @@ var Capture = class {
 
 // pensieve.ts
 var import_http_status_codes = __toESM(require_cjs(), 1);
-var MAX_RECENT_TURNS = 20;
-var MAX_FALLBACK_TURNS = 200;
+var MAX_RECENT_TURNS = 10;
+var MAX_FALLBACK_TURNS = 10;
 var MAX_VECTOR_LEG_CANDIDATES = 48;
 var MAX_RECALL_ITEMS = 24;
 var MAX_RECALL_CHARS = 16e3;

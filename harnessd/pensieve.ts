@@ -3,9 +3,9 @@ import HttpStatus from 'http-status-codes'
 import type { FastifyHttp2Instance } from './main.js'
 import type { Message } from './handlers.js'
 
-const MAX_RECENT_TURNS = 20             // newest turns served verbatim from retrieveHistory,
+const MAX_RECENT_TURNS = 10             // newest turns served verbatim from retrieveHistory,
                                         // lower it for smaller demo conversations
-const MAX_FALLBACK_TURNS = 200          // newest turns served when recall is unavailable
+const MAX_FALLBACK_TURNS = 10         // newest turns served when recall is unavailable
 const MAX_VECTOR_LEG_CANDIDATES = 48    // vector leg candidate depth before selection
 const MAX_RECALL_ITEMS = 24             // hydration cap; hard ceiling on recall bullets
 const MAX_RECALL_CHARS = 16_000         // recall block budget in display chars (~4K tokens)
