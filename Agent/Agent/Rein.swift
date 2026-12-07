@@ -13,7 +13,6 @@ private let model = "gemma4:e4b"
 private let showThinking = true
 private let appID = Bundle.main.bundleIdentifier
 
-
 private let Json = JSONDecoder()
 struct Rein {
     private static var isThinking = false
