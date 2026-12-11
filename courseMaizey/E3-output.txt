@@ -1,0 +1,12 @@
+data: {"choices":[{"delta":{"content":"To add vector recall to an existing conversations database, you would typically need to implement several components. First, you'll need a mechanism to convert your conversation data (prompts and summaries) into vector embeddings. This involves using an embedding model,"}}],"model":"google/gemini-2.5-flash-lite"}
+
+data: {"choices":[{"delta":{"content":" often provided by an LLM runner. Then, you need to store these embeddings alongside your conversation data in a way that allows for efficient vector similarity search. This might involve using a vector database or a database with vector capabilities, like `sqlite-vector`."}}],"model":"google/gemini-2.5-flash-lite"}
+
+data: {"choices":[{"delta":{"content":" You would then implement a function to query this vector index using the embedding of a new prompt to find semantically similar past conversations. These retrieved conversations can then be used to augment the current prompt, a process often referred to as Retrieval Augmented Generation (RAG). The"}}],"model":"google/gemini-2.5-flash-lite"}
+
+data: {"choices":[{"delta":{"content":" specific implementation details would depend on the chosen database technology and the available tools or libraries for embedding generation and vector storage/search."}}],"model":"google/gemini-2.5-flash-lite"}
+
+data: {"id":"gen-1796945520-39ItE1cPpBQMNnWA0BBY","object":"chat.completion.chunk","created":1796945520,"model":"google/gemini-2.5-flash-lite","provider":"Google AI Studio","choices":[{"index":0,"delta":{"content":"","role":"assistant"},"finish_reason":"stop","native_finish_reason":"STOP"}]}
+
+data: {"id":"gen-1796945520-39ItE1cPpBQMNnWA0BBY","object":"chat.completion.chunk","created":1796945520,"model":"google/gemini-2.5-flash-lite","provider":"Google AI Studio","service_tier":"default","choices":[{"index":0,"delta":{"content":"","role":"assistant"},"finish_reason":"stop","native_finish_reason":"STOP"}],"usage":{"prompt_tokens":11064,"completion_tokens":273,"total_tokens":11337,"cost":0.0012156,"is_byok":false,"prompt_tokens_details":{"cached_tokens":0,"cache_write_tokens":0,"audio_tokens":0,"video_tokens":0},"cost_details":{"upstream_inference_cost":0.0012156,"upstream_inference_prompt_cost":0.0011064,"upstream_inference_completions_cost":0.0001092},"completion_tokens_details":{"reasoning_tokens":2,"image_tokens":0,"audio_tokens":0}}}
+

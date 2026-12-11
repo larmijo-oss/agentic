@@ -1,0 +1,10 @@
+[
+  {
+    "expected": "boolean",
+    "code": "invalid_type",
+    "path": [
+      "stream"
+    ],
+    "message": "Invalid input: expected boolean, received undefined"
+  }
+]

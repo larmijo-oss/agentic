@@ -1,0 +1,10 @@
+data: {"choices":[{"delta":{"content":"The vector leg decides which past turns to show the model by identifying turns that are semantically similar to the current user query. This is achieved by converting both the current query and past turns into vector embeddings. The system then calculates the cosine similarity between the current"}}],"model":"google/gemini-2.5-flash-lite"}
+
+data: {"choices":[{"delta":{"content":" query's embedding and the embeddings of past turns. Turns with a cosine similarity above a certain threshold are considered relevant and are included in the context shown to the model. This process helps the model focus on the most pertinent information from the conversation"}}],"model":"google/gemini-2.5-flash-lite"}
+
+data: {"choices":[{"delta":{"content":" history."}}],"model":"google/gemini-2.5-flash-lite"}
+
+data: {"id":"gen-1796944407-CvFKebbi7lHsdHQW3bNg","object":"chat.completion.chunk","created":1796944407,"model":"google/gemini-2.5-flash-lite","provider":"Google AI Studio","choices":[{"index":0,"delta":{"content":"","role":"assistant"},"finish_reason":"stop","native_finish_reason":"STOP"}]}
+
+data: {"id":"gen-1796944407-CvFKebbi7lHsdHQW3bNg","object":"chat.completion.chunk","created":1796944407,"model":"google/gemini-2.5-flash-lite","provider":"Google AI Studio","service_tier":"default","choices":[{"index":0,"delta":{"content":"","role":"assistant"},"finish_reason":"stop","native_finish_reason":"STOP"}],"usage":{"prompt_tokens":15,"completion_tokens":164,"total_tokens":179,"cost":0.0000671,"is_byok":false,"prompt_tokens_details":{"cached_tokens":0,"cache_write_tokens":0,"audio_tokens":0,"video_tokens":0},"cost_details":{"upstream_inference_cost":0.0000671,"upstream_inference_prompt_cost":0.0000015,"upstream_inference_completions_cost":0.0000656},"completion_tokens_details":{"reasoning_tokens":2,"image_tokens":0,"audio_tokens":0}}}
+

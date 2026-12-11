@@ -1,0 +1,12 @@
+data: {"choices":[{"delta":{"content":"To register the `turns` table's `embedding` column with `sqlite-vector`, you use the `vector_init()` function. This function is called once per database connection that will perform vector operations. The call specifies the table"}}],"model":"google/gemini-2.5-flash-lite"}
+
+data: {"choices":[{"delta":{"content":" name ('turns'), the column name ('embedding'), and options such as the vector type, dimension, distance metric, and normalization. Specifically, you would use a command like: `SELECT vector_init('turns','embedding', 'type=FLOAT32,dimension"}}],"model":"google/gemini-2.5-flash-lite"}
+
+data: {"choices":[{"delta":{"content":"=1024,distance=COSINE,normalized=1');`\n\nStored vectors do not need normalizing at query time because the `normalized=1` option in the `vector_init()` call informs `sqlite-vector` that"}}],"model":"google/gemini-2.5-flash-lite"}
+
+data: {"choices":[{"delta":{"content":" all vectors stored in the `embedding` column are already unit-length. Therefore, the extension does not need to perform normalization during similarity searches, which can save computation."}}],"model":"google/gemini-2.5-flash-lite"}
+
+data: {"id":"gen-1796945914-oMqv5iFWT8eIVuanvFkb","object":"chat.completion.chunk","created":1796945914,"model":"google/gemini-2.5-flash-lite","provider":"Google AI Studio","choices":[{"index":0,"delta":{"content":"","role":"assistant"},"finish_reason":"stop","native_finish_reason":"STOP"}]}
+
+data: {"id":"gen-1796945914-oMqv5iFWT8eIVuanvFkb","object":"chat.completion.chunk","created":1796945914,"model":"google/gemini-2.5-flash-lite","provider":"Google AI Studio","service_tier":"default","choices":[{"index":0,"delta":{"content":"","role":"assistant"},"finish_reason":"stop","native_finish_reason":"STOP"}],"usage":{"prompt_tokens":12188,"completion_tokens":290,"total_tokens":12478,"cost":0.0013348,"is_byok":false,"prompt_tokens_details":{"cached_tokens":0,"cache_write_tokens":0,"audio_tokens":0,"video_tokens":0},"cost_details":{"upstream_inference_cost":0.0013348,"upstream_inference_prompt_cost":0.0012188,"upstream_inference_completions_cost":0.000116},"completion_tokens_details":{"reasoning_tokens":2,"image_tokens":0,"audio_tokens":0}}}
+

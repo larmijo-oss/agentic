@@ -54,11 +54,12 @@ opencode = { url = "https://opencode.ai/zen", key = "OPENCODE_API_KEY" }
 openrouter = { url = "https://openrouter.ai/api", key = "OPENROUTER_API_KEY" }  
 # http://localhost:11433; "" removes local, wrong port to trigger exhaustion
 local = { url = "", key = "omlx" }
-# [embed]
+ [embed]
 # Local variant: an ONNX model built into harnessd. 
 #`local` wins whenever it is set; api and model fields ignored if specified
-# local = "BAAI/bge-small-en-v1.5"
-# dim = 384           # must match the model's embedding dimension
+ local = "BAAI/bge-small-en-v1.5"
+ dim = 384           # must match the model's embedding dimension 
+cache = "/agentic/harnessd/fastembed-cache"
 
 # Cloud based: the embedding API is OpenAI-compatible 
 # /v1/embeddings POST to the same url used by LlmRunner
